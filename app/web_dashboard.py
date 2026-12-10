@@ -772,8 +772,13 @@ DASHBOARD_HTML = """
     </div>
 
     <div class="section-header">
-      <h2>Citizen Public Reports</h2>
-      <span class="section-meta">Community-submitted waste sightings</span>
+      <div>
+        <h2>Citizen Public Reports</h2>
+        <span class="section-meta">Community-submitted waste sightings</span>
+      </div>
+      <div class="toolbar-controls">
+        <a class="btn-secondary" href="{{ url_for('export_reports_csv') }}">Export CSV</a>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
@@ -988,6 +993,29 @@ def export_incidents_csv():
         output.getvalue(),
         mimetype="text/csv",
         headers={"Content-Disposition": "attachment; filename=cleancity_incidents.csv"},
+    )
+
+
+@app.route("/export/reports.csv")
+def export_reports_csv():
+    init_db()
+    reports = fetch_public_reports()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "report_id", "report_date", "location",
+        "description", "status", "image_path",
+    ])
+    for rep in reports:
+        writer.writerow([
+            rep.get("report_id"), rep.get("report_date"),
+            rep.get("location"), rep.get("description"),
+            rep.get("status"), rep.get("image_path") or "",
+        ])
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=cleancity_public_reports.csv"},
     )
 
 
