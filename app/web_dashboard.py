@@ -1,8 +1,11 @@
+import csv
+import io
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 from flask import (
     Flask,
+    Response,
     redirect,
     render_template_string,
     request,
@@ -685,6 +688,7 @@ DASHBOARD_HTML = """
         </span>
       </div>
       <div class="toolbar-controls">
+        <a class="btn-secondary" href="{{ url_for('export_incidents_csv') }}">Export CSV</a>
         <input type="text" id="incidentSearch" placeholder="Search location, type, or remarks...">
         <select id="cameraFilter">
           <option value="All">All Cameras</option>
@@ -960,6 +964,31 @@ def update_report(report_id: int):
     status = request.form.get("status", "Pending")
     update_public_report_status(report_id=report_id, status=status)
     return redirect(url_for("index"))
+
+
+@app.route("/export/incidents.csv")
+def export_incidents_csv():
+    init_db()
+    incidents = fetch_incidents()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "incident_id", "incident_type", "date", "time",
+        "camera_id", "location", "confidence", "status",
+        "admin_remarks", "evidence_path",
+    ])
+    for inc in incidents:
+        writer.writerow([
+            inc.get("incident_id"), inc.get("incident_type"),
+            inc.get("date"), inc.get("time"), inc.get("camera_id"),
+            inc.get("location"), inc.get("confidence"), inc.get("status"),
+            inc.get("admin_remarks") or "", inc.get("evidence_path") or "",
+        ])
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=cleancity_incidents.csv"},
+    )
 
 
 if __name__ == "__main__":
