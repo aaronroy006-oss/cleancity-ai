@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "language": "en",
+  "engine": "gtts",
+  "cooldown_seconds": 15,
+  "messages": {
+    "en": "Litter detected near {location}. Please dispose of waste in designated bins.",
+    "hi": "{location} के पास कचरा पाया गया है। कृपया कचरा निर्धारित कूड़ेदान में ही डालें।",
+    "ml": "{location} സമീപം മാലിന്യം കണ്ടെത്തി. ദയവായി മാലിന്യം നിശ്ചിത ബിന്നിൽ നിക്ഷേപിക്കുക."
+  },
+  "gtts_lang_map": {
+    "en": "en",
+    "hi": "hi",
+    "ml": "ml"
+  }
+}

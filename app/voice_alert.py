@@ -1,38 +1,75 @@
-import hashlib
+import os
+import tempfile
+import threading
+import time
 from pathlib import Path
-from gtts import gTTS
-from playsound3 import playsound
+from app.voice_config import load_voice_config
 
-ALERTS_DIR = Path("alerts")
-
-ALERT_MESSAGES = {
-    "en": "Please do not litter in public areas. Use the nearest waste bin.",
-    "hi": "कृपया सार्वजनिक स्थानों पर कचरा न फैलाएं। पास के कूड़ेदान का उपयोग करें।",
-    "ml": "പൊതുസ്ഥലങ്ങളിൽ മാലിന്യം വലിച്ചെറിയരുത്. അടുത്തുള്ള ബിൻ ഉപയോഗിക്കുക.",
-}
+_last_alert_time = 0.0
+_lock = threading.Lock()
 
 
-def get_alert_audio_path(text: str, lang: str = "en") -> Path:
-    ALERTS_DIR.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.md5(f"{lang}:{text}".encode("utf-8")).hexdigest()[:12]
-    return ALERTS_DIR / f"alert_{lang}_{digest}.mp3"
+def _speak_pyttsx3(text: str, lang: str) -> None:
+    import pyttsx3
+
+    engine = pyttsx3.init()
+    for voice in engine.getProperty("voices"):
+        lang_tag = "".join(str(v).lower() for v in getattr(voice, "languages", []))
+        name = (getattr(voice, "name", "") or "").lower()
+        if lang in lang_tag or (lang == "hi" and "hindi" in name) or (lang == "ml" and "malayalam" in name):
+            engine.setProperty("voice", voice.id)
+            break
+    engine.say(text)
+    engine.runAndWait()
+    engine.stop()
 
 
-def speak_alert(lang: str = "en", custom_text: str | None = None, block: bool = False) -> Path:
-    lang_code = lang if lang in ALERT_MESSAGES else "en"
-    message = custom_text if custom_text else ALERT_MESSAGES[lang_code]
-    audio_path = get_alert_audio_path(message, lang_code)
+def _speak_gtts(text: str, lang_code: str) -> None:
+    from gtts import gTTS
 
-    if not audio_path.exists():
-        tts = gTTS(text=message, lang=lang_code)
-        tts.save(str(audio_path))
+    tmp_file = Path(tempfile.gettempdir()) / f"cleancity_alert_{lang_code}.mp3"
+    tts = gTTS(text=text, lang=lang_code)
+    tts.save(str(tmp_file))
 
-    playsound(str(audio_path), block=block)
-    return audio_path
+    try:
+        import pygame
+
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        pygame.mixer.music.load(str(tmp_file))
+        pygame.mixer.music.play()
+        while pygame.mixer.music.get_busy():
+            time.sleep(0.1)
+        pygame.mixer.music.unload()
+    except Exception:
+        os.startfile(str(tmp_file))
 
 
-if __name__ == "__main__":
-    for code in ("en", "ml", "hi"):
-        print(f"Testing {code} voice alert...")
-        saved_mp3 = speak_alert(lang=code, block=True)
-        print(f"  Cached at: {saved_mp3}")
+def trigger_litter_voice_alert(location: str = "monitored zone", incident_type: str = "Litter") -> None:
+    global _last_alert_time
+    cfg = load_voice_config()
+    if not cfg.get("enabled", True):
+        return
+
+    now = time.monotonic()
+    cooldown = float(cfg.get("cooldown_seconds", 15))
+    with _lock:
+        if now - _last_alert_time < cooldown:
+            return
+        _last_alert_time = now
+
+    lang = cfg.get("language", "en")
+    template = cfg["messages"].get(lang) or cfg["messages"]["en"]
+    spoken_text = template.format(location=location, incident_type=incident_type)
+
+    def _worker() -> None:
+        try:
+            if cfg.get("engine") == "pyttsx3":
+                _speak_pyttsx3(spoken_text, lang)
+            else:
+                gtts_lang = cfg["gtts_lang_map"].get(lang, "en")
+                _speak_gtts(spoken_text, gtts_lang)
+        except Exception as exc:
+            print(f"[Voice Alert Warning] {exc}")
+
+    threading.Thread(target=_worker, daemon=True).start()
